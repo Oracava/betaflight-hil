@@ -1,0 +1,9 @@
+# Rust firmware build output
+/firmware/target/
+
+# Go server build output
+/server/betaflight-hil-server
+/server/hilserver
+
+# OS cruft
+.DS_Store

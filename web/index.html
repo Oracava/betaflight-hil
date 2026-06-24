@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quad HIL — Live Control</title>
+<style>
+  :root{ color-scheme:dark; }
+  html,body{ margin:0; height:100%; overflow:hidden; background:#0b0e13;
+    font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; color:#cfe3ff; user-select:none; }
+  #c{ position:fixed; inset:0; width:100vw; height:100vh; display:block; outline:none; touch-action:none; }
+  .panel{ position:fixed; background:rgba(12,16,24,.74); border:1px solid #1d2735;
+    border-radius:10px; backdrop-filter:blur(7px); padding:11px 13px; }
+  #hud{ top:12px; left:12px; min-width:200px; }
+  #ctl{ top:12px; right:12px; width:230px; }
+  #chart{ bottom:12px; left:12px; padding:8px; }
+  h1{ margin:0 0 8px; font-size:12px; letter-spacing:.09em; color:#7fd1ff; font-weight:600; }
+  .row{ display:flex; justify-content:space-between; gap:12px; margin:2px 0; }
+  .k{ color:#6b8099; } .v{ color:#e6f0ff; }
+  .pill{ display:inline-block; padding:1px 7px; border-radius:999px; font-size:11px; }
+  .on{ background:#123d1e; color:#6fe39a; border:1px solid #1e6e38; }
+  .off{ background:#3d1212; color:#ff9a9a; border:1px solid #6e1e1e; }
+  .bars{ margin-top:8px; display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .bar{ height:40px; background:#121a26; border:1px solid #1d2735; border-radius:4px; position:relative; overflow:hidden; }
+  .bar i{ position:absolute; bottom:0; left:0; right:0; background:linear-gradient(#39d0ff,#1f7fae); }
+  .bar span{ position:absolute; top:2px; left:0; right:0; text-align:center; font-size:9px; color:#9fb6cc; }
+  .btns{ display:flex; gap:6px; margin-bottom:10px; }
+  button{ flex:1; padding:7px 0; border-radius:7px; border:1px solid #25435c; background:#13202c;
+    color:#bfe0ff; font:inherit; cursor:pointer; }
+  button:hover{ background:#1a2c3c; } button.act{ background:#123d1e; border-color:#1e6e38; color:#6fe39a; }
+  label.s{ display:block; margin:8px 0 2px; color:#7e96ad; font-size:11px; }
+  input[type=range]{ width:100%; accent-color:#39d0ff; }
+  #pad{ width:204px; height:120px; margin:6px 0; background:#0e1620; border:1px solid #20303f;
+    border-radius:8px; position:relative; touch-action:none; cursor:crosshair; }
+  #pad .dot{ position:absolute; width:14px; height:14px; margin:-7px; border-radius:50%;
+    background:#39d0ff; box-shadow:0 0 10px #39d0ff; left:50%; top:50%; }
+  #pad .cx,#pad .cy{ position:absolute; background:#1b2a39; }
+  #pad .cx{ left:0; right:0; top:50%; height:1px; } #pad .cy{ top:0; bottom:0; left:50%; width:1px; }
+  .mtest{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:4px; }
+  .mtest .col{ text-align:center; color:#8aa3bb; font-size:10px; }
+  .mtest input[type=range]{ writing-mode:vertical-lr; direction:rtl; width:20px; height:80px; }
+  .mini{ display:flex; gap:6px; } .mini input{ width:100%; background:#0e1620; color:#cfe3ff;
+    border:1px solid #20303f; border-radius:5px; padding:4px; font:inherit; }
+  hr{ border:none; border-top:1px solid #1a2433; margin:10px 0; }
+  #help{ position:fixed; bottom:12px; right:12px; color:#56708a; }
+  #help b{ color:#9fd2ff; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="panel">
+  <h1>TELEMETRY</h1>
+  <div class="row"><span class="k">mode</span><span class="v"><span id="mode" class="pill off">DISARMED</span></span></div>
+  <div class="row"><span class="k">alt</span><span class="v" id="alt">0.00 m</span></div>
+  <div class="row"><span class="k">pos x/y</span><span class="v" id="pos">0.0 0.0</span></div>
+  <div class="row"><span class="k">throttle</span><span class="v" id="bthr">0%</span></div>
+  <div class="row"><span class="k">r/p/y</span><span class="v" id="rpy">0 0 0 °/s</span></div>
+  <div class="row"><span class="k">accel X</span><span class="v" id="accx">0.00 g</span></div>
+  <div class="row"><span class="k">accel Y</span><span class="v" id="accy">0.00 g</span></div>
+  <div class="row"><span class="k">accel Z</span><span class="v" id="acc">1.00 g</span></div>
+  <div class="row"><span class="k">sim</span><span class="v" id="hz">0 Hz</span></div>
+  <div class="row"><span class="k">RC&rarr;BF</span><span class="v" id="rc" style="font-size:11px">R— P— T— Y— A—</span></div>
+  <div class="bars" id="bars"></div>
+</div>
+
+<div id="ctl" class="panel">
+  <h1>LIVE CONTROL</h1>
+  <div class="btns">
+    <button id="bArm">ARM</button>
+    <button id="bDemo">DEMO</button>
+    <button id="bReset">RESET</button>
+  </div>
+  <label class="s">throttle <span id="lThr">0%</span></label>
+  <input type="range" id="thr" min="0" max="100" value="0">
+  <label class="s">attitude stick — roll / pitch (drag)</label>
+  <div id="pad"><div class="cx"></div><div class="cy"></div><div class="dot" id="dot"></div></div>
+  <label class="s">yaw <span id="lYaw">0</span></label>
+  <input type="range" id="yaw" min="-100" max="100" value="0">
+  <hr>
+  <label class="s">turbulence <span id="lTurb">0%</span> &nbsp; <label style="font-size:11px"><input type="checkbox" id="geEn" checked> ground effect</label></label>
+  <input type="range" id="turb" min="0" max="100" value="0">
+  <hr>
+  <label class="s"><input type="checkbox" id="mtEn"> motor test (direct)</label>
+  <div class="mtest" id="mtest"></div>
+  <hr>
+  <label class="s">model — mass(kg) / thrust kf</label>
+  <div class="mini">
+    <input id="pM" type="number" step="0.01" value="0.65">
+    <input id="pKf" type="number" step="0.5" value="6.0">
+    <button style="flex:0 0 54px" id="bApply">set</button>
+  </div>
+</div>
+
+<canvas id="chart" class="panel" width="300" height="96"></canvas>
+<div id="help"><b>W/S</b> thr · <b>arrows</b> roll/pitch · <b>A/D</b> yaw · <b>Space</b> arm · <b>drag</b> orbit</div>
+
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/materialsLibrary/babylonjs.materials.min.js"></script>
+<script>
+const B=BABYLON;
+// Physics is z-up; Babylon is y-up. Environment is authored in Babylon y-up; the quad's z-up pose is
+// mapped through QG (a fixed -90deg-about-X rotation), and positions via (x, alt, -y).
+const QG=B.Quaternion.RotationAxis(B.Axis.X,-Math.PI/2);
+const toB=(p)=>new B.Vector3(p[0],p[2],-p[1]);
+
+const canvas=document.getElementById('c');
+const engine=new B.Engine(canvas,true,{antialias:true,adaptToDeviceRatio:true,stencil:true});
+const scene=new B.Scene(engine);
+const HAZE=new B.Color3(0.749,0.831,0.902);
+scene.clearColor=new B.Color4(HAZE.r,HAZE.g,HAZE.b,1);
+scene.fogMode=B.Scene.FOGMODE_LINEAR; scene.fogColor=HAZE; scene.fogStart=140; scene.fogEnd=2600;
+const ip=scene.imageProcessingConfiguration;
+ip.toneMappingEnabled=true; ip.toneMappingType=B.ImageProcessingConfiguration.TONEMAPPING_ACES;
+ip.exposure=1.15; ip.contrast=1.15;
+
+// --- follow-orbit camera (native y-up) ---
+const camera=new B.ArcRotateCamera("cam",-Math.PI/2,1.05,7,new B.Vector3(0,1.2,0),scene);
+camera.attachControl(canvas,true);
+// ArcRotateCamera grabs arrow keys by default -> steal them back so the keyboard flies the quad
+camera.inputs.removeByType("ArcRotateCameraKeyboardMoveInput");
+camera.lowerRadiusLimit=2.5; camera.upperRadiusLimit=800;
+camera.lowerBetaLimit=0.05; camera.upperBetaLimit=Math.PI*0.49;   // stay above ground
+camera.wheelPrecision=8; camera.panningSensibility=0; camera.minZ=0.1; camera.maxZ=12000;
+
+// --- daylight ---
+const hemi=new B.HemisphericLight("hemi",new B.Vector3(0,1,0),scene);
+hemi.intensity=0.8; hemi.diffuse=new B.Color3(0.85,0.9,1.0); hemi.groundColor=new B.Color3(0.33,0.36,0.25);
+const sun=new B.DirectionalLight("sun",new B.Vector3(-0.45,-0.85,0.35),scene);
+sun.intensity=2.3; sun.diffuse=new B.Color3(1.0,0.96,0.86);
+const shadow=new B.ShadowGenerator(2048,sun);
+shadow.useBlurExponentialShadowMap=true; shadow.blurKernel=24; shadow.darkness=0.5;
+sun.shadowMinZ=1; sun.shadowMaxZ=120;
+const glow=new B.GlowLayer("glow",scene); glow.intensity=0.55;
+
+// --- sky dome ---
+const sky=B.MeshBuilder.CreateSphere("sky",{diameter:16000,segments:24,sideOrientation:B.Mesh.BACKSIDE},scene);
+sky.applyFog=false; sky.isPickable=false; sky.infiniteDistance=true;
+if(B.GradientMaterial){
+  const sm=new B.GradientMaterial("sky",scene);
+  sm.topColor=new B.Color3(0.16,0.42,0.80); sm.bottomColor=HAZE; sm.offset=0.42; sm.smoothness=1.2; sm.scale=0.06;
+  sm.disableLighting=true; sm.backFaceCulling=false; sky.material=sm;
+}else{
+  const sm=new B.StandardMaterial("sky",scene); sm.emissiveColor=new B.Color3(0.35,0.55,0.85);
+  sm.disableLighting=true; sm.backFaceCulling=false; sky.material=sm;
+}
+
+// --- ground: procedural grass ---
+const grass=new B.DynamicTexture("grass",{width:512,height:512},scene,false);
+{ const g2=grass.getContext(); g2.fillStyle='#4a6b3a'; g2.fillRect(0,0,512,512);
+  for(let i=0;i<16000;i++){ const s=Math.random(); g2.fillStyle='rgba('+(40+s*45|0)+','+(75+s*75|0)+','+(38+s*40|0)+',0.6)'; g2.fillRect(Math.random()*512,Math.random()*512,2,2);} grass.update(); }
+grass.wrapU=grass.wrapV=B.Texture.WRAP_ADDRESSMODE; grass.uScale=grass.vScale=700; grass.anisotropicFilteringLevel=8;
+const gmat=new B.StandardMaterial("g",scene); gmat.diffuseTexture=grass; gmat.specularColor=new B.Color3(0.02,0.03,0.02);
+// FLOATING ORIGIN: the whole static world is parented to `env`, which shifts by -quadPos each frame so
+// the quad renders near (0,0,0). Keeps render coords tiny -> no float32 depth jitter at high altitude.
+const env=new B.TransformNode("env",scene);
+const ground=B.MeshBuilder.CreateGround("ground",{width:16000,height:16000},scene);
+ground.material=gmat; ground.receiveShadows=true; ground.position.y=-0.02; ground.parent=env;
+
+// --- landing pad ---
+const padMat=new B.StandardMaterial("pad",scene); padMat.diffuseColor=new B.Color3(0.13,0.15,0.18); padMat.specularColor=new B.Color3(0.1,0.1,0.1);
+const padMesh=B.MeshBuilder.CreateCylinder("pad",{diameter:4.4,height:0.04,tessellation:48},scene);
+padMesh.material=padMat; padMesh.position.y=0.011; padMesh.receiveShadows=true; padMesh.parent=env;
+const ringMat=new B.StandardMaterial("ring",scene); ringMat.emissiveColor=new B.Color3(1.0,0.8,0.27); ringMat.disableLighting=true;
+const ring=B.MeshBuilder.CreateTorus("ring",{diameter:4.2,thickness:0.1,tessellation:64},scene);
+ring.material=ringMat; ring.position.y=0.05; ring.rotation.x=Math.PI/2; ring.parent=env;
+
+// --- trees (instanced, native y-up) for scale + motion cues ---
+const trunkMat=new B.StandardMaterial("trunk",scene); trunkMat.diffuseColor=new B.Color3(0.36,0.25,0.16); trunkMat.specularColor=B.Color3.Black();
+const leafMat=new B.StandardMaterial("leaf",scene); leafMat.diffuseColor=new B.Color3(0.18,0.42,0.20); leafMat.specularColor=B.Color3.Black();
+const trunk0=B.MeshBuilder.CreateCylinder("trunk0",{diameterTop:0.3,diameterBottom:0.5,height:2.2,tessellation:6},scene); trunk0.material=trunkMat;
+const leaf0=B.MeshBuilder.CreateCylinder("leaf0",{diameterTop:0,diameterBottom:3.2,height:4.6,tessellation:7},scene); leaf0.material=leafMat;
+trunk0.isVisible=false; leaf0.isVisible=false;
+let _s=2654435761>>>0; const rnd=()=>{ _s=(_s*1664525+1013904223)>>>0; return _s/4294967296; };
+for(let i=0;i<220;i++){
+  const a=rnd()*6.283, r=16+rnd()*470, x=Math.cos(a)*r, z=Math.sin(a)*r, s=0.7+rnd()*1.7;
+  const tr=trunk0.createInstance("t"+i); tr.position.set(x,1.1*s,z); tr.scaling.setAll(s); tr.parent=env;
+  const lf=leaf0.createInstance("l"+i); lf.position.set(x,(2.2+2.0)*s,z); lf.scaling.setAll(s); lf.parent=env;
+}
+
+// --- quad model: authored in physics z-up local frame; QG maps it into the y-up world ---
+const quad=new B.TransformNode("quad",scene);
+const bodyMat=new B.StandardMaterial("body",scene); bodyMat.diffuseColor=new B.Color3(0.11,0.15,0.21); bodyMat.specularColor=new B.Color3(0.45,0.5,0.55); bodyMat.specularPower=64;
+const podMat=new B.StandardMaterial("podm",scene); podMat.diffuseColor=new B.Color3(0.06,0.09,0.12);
+const armMat=new B.StandardMaterial("arm",scene); armMat.diffuseColor=new B.Color3(0.16,0.23,0.31);
+const body=B.MeshBuilder.CreateBox("qbody",{width:0.16,height:0.16,depth:0.06},scene); body.material=bodyMat; body.parent=quad;
+const ARM=0.16;
+const motors=[{x:-ARM,y:-ARM,cw:false},{x:ARM,y:-ARM,cw:true},{x:-ARM,y:ARM,cw:false},{x:ARM,y:ARM,cw:true}];
+const rotors=[];
+motors.forEach((mo,i)=>{
+  const len=Math.hypot(mo.x,mo.y);
+  const arm=B.MeshBuilder.CreateBox("arm"+i,{width:len,height:0.025,depth:0.02},scene);
+  arm.material=armMat; arm.parent=quad; arm.position.set(mo.x/2,mo.y/2,0); arm.rotation.z=Math.atan2(mo.y,mo.x);
+  const pod=B.MeshBuilder.CreateCylinder("pod"+i,{diameter:0.044,height:0.04,tessellation:16},scene);
+  pod.material=podMat; pod.parent=quad; pod.rotation.x=Math.PI/2; pod.position.set(mo.x,mo.y,0.02);
+  const rmat=new B.StandardMaterial("rot"+i,scene);
+  const col=mo.cw?new B.Color3(0.87,0.91,0.96):new B.Color3(1.0,0.35,0.35);
+  rmat.diffuseColor=col; rmat.emissiveColor=col.scale(0.3); rmat.alpha=0.55;
+  const rot=B.MeshBuilder.CreateDisc("rotor"+i,{radius:0.075,tessellation:24},scene);
+  rot.material=rmat; rot.parent=quad; rot.position.set(mo.x,mo.y,0.05); rotors.push(rot);
+});
+const noseMat=new B.StandardMaterial("nose",scene); noseMat.emissiveColor=new B.Color3(0.5,0.82,1.0); noseMat.disableLighting=true;
+const nose=B.MeshBuilder.CreateCylinder("nose",{diameterTop:0,diameterBottom:0.06,height:0.09,tessellation:12},scene);
+nose.material=noseMat; nose.parent=quad; nose.rotation.z=-Math.PI/2; nose.position.set(0.12,0,0);
+quad.getChildMeshes().forEach(m=>shadow.addShadowCaster(m));
+
+// --- flight trail ---
+const trailN=240, trailPts=[]; for(let i=0;i<trailN;i++) trailPts.push(new B.Vector3(0,0,0));
+let trail=B.MeshBuilder.CreateLines("trail",{points:trailPts,updatable:true},scene);
+trail.color=new B.Color3(0.22,0.82,1.0); trail.alpha=0.5; let th=0;
+
+// HUD bars
+const barsEl=document.getElementById('bars'), barF=[];
+['M1','M2','M3','M4'].forEach(n=>{ const b=document.createElement('div'); b.className='bar';
+  const i=document.createElement('i'); const s=document.createElement('span'); s.textContent=n;
+  b.append(i,s); barsEl.append(b); barF.push(i); });
+
+// state
+let st={pos:[0,0,1],quat:[1,0,0,0],rate:[0,0,0],thr:[0,0,0,0],accZ_g:1,accX_g:0,accY_g:0,armed:false,demo:false,bf:false,mtest:false,hz:0};
+// The sim runs server-side and is always live. The page just attaches: it OBSERVES until the user
+// first interacts (so reopening never disturbs the running sim), and adopts the server's armed state.
+let active=false, synced=false, latMs=0, owner=true;
+function interact(){ active=true; }
+function onState(d){
+  st=d;
+  owner = (d.own!==false);   // single-writer control: false => another page holds control (we observe)
+  if(!synced && typeof st.armed==='boolean'){ C.armed=st.armed; synced=true; }  // adopt server arm state
+  if(typeof st.cts==='number'){ const l=performance.now()-st.cts; latMs=latMs?latMs*0.85+l*0.15:l; }
+}
+// Primary transport: WebSocket (low latency, one persistent connection both ways).
+// Fallback: SSE for state + HTTP POST for commands, used only while the socket is down.
+let ws=null;
+const wsUp=()=>ws&&ws.readyState===1;
+function connectWS(){
+  try{ ws=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/ws'); }
+  catch(_){ return; }
+  ws.onmessage=e=>{ try{ onState(JSON.parse(e.data)); }catch(_){ } };
+  ws.onclose=()=>{ ws=null; setTimeout(connectWS,1200); };
+  ws.onerror=()=>{ try{ ws.close(); }catch(_){ } };
+}
+connectWS();
+const es=new EventSource('/stream'); es.onmessage=e=>{ if(!wsUp()){ try{ onState(JSON.parse(e.data)); }catch(_){ } } };
+function post(o){
+  o.ts=performance.now();
+  if(wsUp()){ try{ ws.send(JSON.stringify(o)); return; }catch(_){ } }
+  fetch('/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});
+}
+
+// controls
+const C={ thr:0, roll:0, pitch:0, yaw:0, armed:false, demo:false, mtest:false, motors:[0,0,0,0] };
+const bArm=document.getElementById('bArm'), bDemo=document.getElementById('bDemo');
+bArm.onclick=()=>{ interact(); bDemo.classList.remove('act');
+  if(!owner){ C.armed=true; C.demo=false; post({armed:true,demo:false}); }   // observer: take control + arm
+  else { C.armed=!C.armed; C.demo=false; post({armed:C.armed,demo:false}); } };
+bDemo.onclick=()=>{ interact(); C.demo=!C.demo; post({demo:C.demo}); };
+document.getElementById('bReset').onclick=()=>{ interact(); C.armed=false; C.roll=C.pitch=C.yaw=0; post({reset:true, armed:false}); };
+const thrEl=document.getElementById('thr');
+thrEl.oninput=()=>{ interact(); C.thr=thrEl.value/100; document.getElementById('lThr').textContent=thrEl.value+'%'; };
+const yawEl=document.getElementById('yaw');
+yawEl.oninput=()=>{ interact(); C.yaw=yawEl.value/100; document.getElementById('lYaw').textContent=yawEl.value; };
+yawEl.onpointerup=()=>{ yawEl.value=0; C.yaw=0; document.getElementById('lYaw').textContent='0'; };
+// environment: turbulence (continuous wind disturbance) + ground effect
+const turbEl=document.getElementById('turb');
+turbEl.oninput=()=>{ interact(); document.getElementById('lTurb').textContent=turbEl.value+'%'; post({turb:turbEl.value/100}); };
+document.getElementById('geEn').onchange=e=>{ interact(); post({ge:e.target.checked}); };
+// attitude pad
+const pad=document.getElementById('pad'), dot=document.getElementById('dot'); let padOn=false;
+function padSet(e){ const r=pad.getBoundingClientRect();
+  let x=(e.clientX-r.left)/r.width*2-1, y=(e.clientY-r.top)/r.height*2-1;
+  x=Math.max(-1,Math.min(1,x)); y=Math.max(-1,Math.min(1,y));
+  C.roll=x; C.pitch=-y; dot.style.left=(50+x*50)+'%'; dot.style.top=(50+y*50)+'%'; }
+pad.onpointerdown=e=>{ interact(); padOn=true; pad.setPointerCapture(e.pointerId); padSet(e); };
+pad.onpointermove=e=>{ if(padOn) padSet(e); };
+pad.onpointerup=()=>{ padOn=false; C.roll=C.pitch=0; dot.style.left='50%'; dot.style.top='50%'; };
+// motor test
+const mtEn=document.getElementById('mtEn'), mtBox=document.getElementById('mtest'); const mSliders=[];
+['M1','M2','M3','M4'].forEach((n,i)=>{ const col=document.createElement('div'); col.className='col';
+  const s=document.createElement('input'); s.type='range'; s.min=0; s.max=100; s.value=0;
+  s.oninput=()=>{ interact(); C.motors[i]=s.value/100; if(C.mtest) post({motors:C.motors}); };
+  const lab=document.createElement('div'); lab.textContent=n; col.append(s,lab); mtBox.append(col); mSliders.push(s); });
+mtEn.onchange=()=>{ interact(); C.mtest=mtEn.checked; post({motor_test:C.mtest, motors:C.motors}); };
+document.getElementById('bApply').onclick=()=>post({params:{
+  m:parseFloat(document.getElementById('pM').value), kf:parseFloat(document.getElementById('pKf').value)}});
+
+// keyboard (mirrors sticks)
+const keys={};
+addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true; interact();
+  if(e.key===' '){ bArm.onclick(); e.preventDefault(); }});
+addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
+
+// 20 Hz command sender (flight stick mode; motor-test posts on slider input)
+setInterval(()=>{
+  if(keys['w']){ C.thr=Math.min(1,C.thr+0.03); thrEl.value=C.thr*100; document.getElementById('lThr').textContent=Math.round(C.thr*100)+'%'; }
+  if(keys['s']){ C.thr=Math.max(0,C.thr-0.03); thrEl.value=C.thr*100; document.getElementById('lThr').textContent=Math.round(C.thr*100)+'%'; }
+  let roll=C.roll+(keys['arrowright']?1:0)-(keys['arrowleft']?1:0);
+  let pitch=C.pitch+(keys['arrowup']?1:0)-(keys['arrowdown']?1:0);
+  let yaw=C.yaw+(keys['d']?1:0)-(keys['a']?1:0);
+  roll=Math.max(-1,Math.min(1,roll)); pitch=Math.max(-1,Math.min(1,pitch)); yaw=Math.max(-1,Math.min(1,yaw));
+  const K=4.0; // rad/s full scale
+  // reflect the effective stick (keyboard + pad/slider) in the UI so keys move the display too
+  if(active){ dot.style.left=(50+roll*50)+'%'; dot.style.top=(50-pitch*50)+'%';
+    document.getElementById('lYaw').textContent=Math.round(yaw*100); }
+  // observe until first interaction: the server-side sim keeps flying on its own; we only send once
+  // the user actually takes control, so opening/closing the page never disturbs it.
+  if(active && owner && !C.demo && !C.mtest) post({thr:C.thr, rate:[roll*K,pitch*K,yaw*K], armed:C.armed});
+},20);  // 50 Hz command rate -> lower stick->command latency
+
+// live rate chart
+const chart=document.getElementById('chart'), cx=chart.getContext('2d'); const hist=[];
+function drawChart(){
+  hist.push(st.rate.map(r=>r*57.3)); if(hist.length>chart.width) hist.shift();
+  cx.clearRect(0,0,chart.width,chart.height);
+  cx.strokeStyle='#1a2433'; cx.beginPath(); cx.moveTo(0,chart.height/2); cx.lineTo(chart.width,chart.height/2); cx.stroke();
+  const cols=['#ff6b6b','#6bff9a','#6bb8ff']; const sc=chart.height/2/300; // ±300 dps
+  cols.forEach((col,ax)=>{ cx.strokeStyle=col; cx.beginPath();
+    hist.forEach((h,i)=>{ const y=chart.height/2 - h[ax]*sc; i?cx.lineTo(i,y):cx.moveTo(i,y); }); cx.stroke(); });
+  cx.fillStyle='#56708a'; cx.font='9px monospace'; cx.fillText('roll/pitch/yaw °/s  (±300)',6,11);
+}
+
+function hud(){
+  const m=document.getElementById('mode');
+  if(!owner){ m.textContent='OBSERVING — click ARM to take control'; m.className='pill off'; }
+  else {
+    m.textContent = st.bf?'BF LINK':(st.mtest?'MOTOR TEST':(st.demo?'DEMO':(st.armed?'ARMED':'DISARMED')));
+    m.className='pill '+((st.armed||st.demo||st.bf||st.mtest)?'on':'off');
+  }
+  document.getElementById('alt').textContent=st.pos[2].toFixed(2)+' m';
+  document.getElementById('pos').textContent=st.pos[0].toFixed(1)+' '+st.pos[1].toFixed(1);
+  document.getElementById('bthr').textContent=Math.round(st.thr.reduce((a,b)=>a+b,0)/4*100)+'%';
+  const d=r=>(r*57.3).toFixed(0);
+  document.getElementById('rpy').textContent=`${d(st.rate[0])} ${d(st.rate[1])} ${d(st.rate[2])} °/s`;
+  document.getElementById('acc').textContent=st.accZ_g.toFixed(2)+' g';
+  document.getElementById('accx').textContent=(st.accX_g||0).toFixed(2)+' g';
+  document.getElementById('accy').textContent=(st.accY_g||0).toFixed(2)+' g';
+  document.getElementById('hz').textContent=st.hz+' Hz'+(latMs?' · '+Math.round(latMs)+' ms net':'');
+  if(st.rc) document.getElementById('rc').textContent=`R${st.rc[0]} P${st.rc[1]} T${st.rc[2]} Y${st.rc[3]} A${st.rc[4]}`;
+  st.thr.forEach((t,i)=>barF[i].style.height=Math.round(Math.max(0,Math.min(1,t))*100)+'%');
+  bArm.classList.toggle('act',st.armed); bDemo.classList.toggle('act',st.demo);
+}
+
+addEventListener('resize',()=>engine.resize());
+engine.resize(); requestAnimationFrame(()=>engine.resize()); setTimeout(()=>engine.resize(),200); // fill the window
+
+// quad always renders at the origin; the world (env) slides under it. Camera orbits the origin.
+quad.position.set(0,0,0);
+camera.setTarget(B.Vector3.Zero());
+sun.position.set(90,200,-70);                       // fixed: quad is always at origin now
+const targetOff=new B.Vector3(), targetRot=new B.Quaternion();
+const trailAbs=[];                                  // absolute past positions (rebased to origin each frame)
+engine.runRenderLoop(()=>{
+  const p=st.pos; targetOff.set(p[0],p[2],-p[1]);   // z-up physics -> y-up Babylon
+  B.Quaternion.FromArrayToRef([st.quat[1],st.quat[2],st.quat[3],st.quat[0]],0,targetRot);
+  // SNAP to the latest sample (data is already ~100Hz + smooth) -> minimal command->reaction latency.
+  quad.rotationQuaternion=QG.multiply(targetRot);
+  env.position.set(-targetOff.x,-targetOff.y,-targetOff.z);   // floating origin (no precision jitter)
+  for(let i=0;i<4;i++) rotors[i].rotation.z += (0.5+st.thr[i]*2.4)*(motors[i].cw?1:-1);
+  // trail: store absolute, render relative to the current origin
+  trailAbs.push([targetOff.x,targetOff.y,targetOff.z]); if(trailAbs.length>trailN) trailAbs.shift();
+  for(let i=0;i<trailN;i++){ const a=trailAbs[i]||trailAbs[trailAbs.length-1]||[targetOff.x,targetOff.y,targetOff.z];
+    trailPts[i].set(a[0]-targetOff.x,a[1]-targetOff.y,a[2]-targetOff.z); }
+  trail=B.MeshBuilder.CreateLines("trail",{points:trailPts,instance:trail});
+  hud(); drawChart();
+  scene.render();
+});
+</script>
+</body>
+</html>
